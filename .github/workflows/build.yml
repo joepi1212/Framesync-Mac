@@ -1,0 +1,24 @@
+name: Build and test on macOS
+on: [push, workflow_dispatch]
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile FrameSync Output
+        run: cd FrameSyncOut && xcrun swiftc -swift-version 5 -O -import-objc-header VirtualDisplay.h FrameSyncOut.swift -o FrameSyncOut
+      - name: Test virtual canvas
+        timeout-minutes: 3
+        run: ./FrameSyncOut/FrameSyncOut --selftest
+      - name: Test and build FrameSync monitor
+        if: always()
+        run: cd FrameSync && sed -i '' '/^open -R/d' Build.command && bash Build.command
+      - name: Package apps
+        if: always()
+        run: zip -ry apps.zip FrameSyncOut FrameSync/LocalBuild.*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: apps
+          path: apps.zip
