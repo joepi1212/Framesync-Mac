@@ -108,7 +108,7 @@ final class App: NSObject, NSApplicationDelegate, SCStreamOutput, SCStreamDelega
         settings.hiDPI = 0
         settings.modes = [CGVirtualDisplayMode(width: UInt(w), height: UInt(h), refreshRate: CGFloat(config.fps))]
         let display = CGVirtualDisplay(descriptor: d)
-        guard display.applySettings(settings) else { die("macOS refused a \(w)x\(h) canvas.") }
+        guard display.apply(settings) else { die("macOS refused a \(w)x\(h) canvas.") }
         virtual = display
         try await Task.sleep(nanoseconds: 1_000_000_000)
         let actual = pixels(display.displayID)
