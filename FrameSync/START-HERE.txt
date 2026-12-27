@@ -1,0 +1,202 @@
+FrameSync 0.2.1   /   Mac Studio field test
+========================================
+
+This menu bar utility runs alongside any playback app. It reads macOS
+display timing and offers an optional way to match nominal refresh rates.
+It cannot lock the scanout of separate ports, see another app's frame
+numbers or certify that an LED wall is in sync. No video is routed through
+FrameSync. No screen recording, network access or plug-in is required.
+
+Target   Apple Silicon (arm64), macOS 12.3 or later
+Status   Experimental. Test on a spare setup before a show.
+
+NO MAC REQUIRED   /   TIMING LAB
+
+Open FrameSync-Lab-v0.2.html in Chrome or Edge. The file includes its
+WebAssembly module and runs offline. It cannot read or change the
+computer's actual display settings. All readings and exports are synthetic.
+
+• Clock drift starts at 24 simulated seconds. Press +60 s to see the
+  displayed offset wrap while the drift estimate retains its sign.
+• 59.94 vs 60 demonstrates rate matching. Turn off Show Lock and select
+  Match rates. All four synthetic clocks restart with the preset offsets.
+  Those offsets are assumptions. The lab cannot predict how a Mac will
+  respond to a mode change.
+• Reference loss demonstrates how losing the reference affects every
+  comparison. Choose a new reference or reconnect the first output.
+• One frame late shows how zero timing offset can hide a content error.
+  The frame IDs are model inputs for illustration. No content information
+  is available to the Mac app.
+• Skip tick skips one timing callback and pauses. Press Play to continue.
+  Switching presets or pressing Reset replaces the simulated history.
+  Changing the reference or connectivity starts a fresh graph. CSV keeps
+  up to 900 ticks in the current scenario and marks a new epoch.
+
+FIRST RUN ON MAC
+
+1. Unzip the folder on the Mac. Connect the show outputs as extended
+   desktops and keep your operator display separate. Ideally use matching
+   adapters and EDIDs. Have the receiver's input status screen available.
+2. No prebuilt app is included. Run Build.command (see LOCAL BUILD ON A
+   MAC below), then open the app it creates.
+3. Leave Show Lock checked. Tick Use on the four show feeds only. With
+   more than four desktops, selection starts empty. Up to eight macOS
+   desktops appear. Mirrored displays are excluded. Names and IDs come
+   from macOS. They need not match the physical port order.
+4. Click Set on the output you want to use as the reference. This only
+   changes the comparison. It does not make that port drive the others.
+5. Wait at least five seconds. Close the window with the red button to
+   continue sampling. Click FS in the menu bar to return. FS ! means
+   check the panel. FS 4 means four selected outputs passed the rate
+   and sample checks. Neither status verifies electrical sync.
+6. Run normal playback for a minute. Open FS and export the CSV. After
+   reconnecting or changing displays, verify the selected feeds and the
+   reference. If the reference is lost, click Set on a selected output.
+   Use Review done to acknowledge the change without losing the log.
+   Reset history clears the log.
+7. Quit from the panel. To start at login, you can add the tested app
+   to Login Items in macOS. Confirm the group after each launch.
+
+NEW IN 0.2
+
+Drift is the estimated change in relative timing, in microseconds per
+second. Positive means later over time. The app fits a line through up to
+30 unwrapped samples after at least eight readings spanning 6.5 seconds.
+A gap, invalid sample, reference change or large step restarts the fit.
+The Status column shows the estimate next to the state when available.
+
+I chose initial warning thresholds of 25 µs/s for drift, over 1 ms for
+offset and over 1.5 ms between successive valid samples for a step. These
+are diagnostic starting points, not manufacturer limits. Normal timing
+noise can trigger warnings. Rapid movement between observations can be
+misinterpreted when the phase wraps. A dash means unavailable.
+
+NEW IN 0.2.1
+
+Warnings latch: FS ! stays until Review done, even if the fault clears.
+Samples are also written to ~/Library/Logs/FrameSync, one file per run.
+Delete old files by hand. Reset history asks first and keeps these files.
+The timing callback waits for its lock instead of dropping a sample.
+The 0.2.1 Mac code has not yet been compiled or run on a Mac.
+
+WHAT TO LOOK FOR
+
+Mode Hz      The rate advertised by the current macOS display mode.
+             59.940 and 60.000 are different. A dash means unknown.
+Link Hz      Cadence calculated from Core Video's predicted timestamps.
+             A continuous sample window of about one second is needed.
+Delta ms     Signed offset relative to the nearest reference refresh.
+             Positive means later. This wraps at half a frame. At 60 Hz,
+             two feeds a full 16.67 ms apart can both read 0.000 ms.
+Gaps         Missed timing samples since monitoring began or restarted.
+             A gap does not prove the playback app dropped a video frame.
+Trace        Last 60 timer ticks. The center is zero. Full height is one
+             frame period. Wraparound can look like a sudden jump.
+CSV          Up to 900 recent ticks in memory, about 15 minutes. Times
+             are UTC. The scan number changes when the group is rebuilt
+             or reselected. Reset history and quitting clear the log.
+
+macOS may provide shared or synthetic timing, especially with adapters,
+virtual displays and variable refresh rates. Measured offsets can appear
+identical even when the wires or wall differ. A rate mismatch suppresses
+the offset estimate. Check cadence means the estimated link rate differs
+from the advertised rate by more than 0.025 Hz. A rescan restarts links.
+
+OPTIONAL SETUP   /   OFF AIR ONLY
+
+Record the current settings first. If a feed is at the wrong rate, choose
+the correct reference, turn off Show Lock and click Match rates. Review
+the list. Only Apply off air commits. Cancel makes no changes. If the mode
+is missing, the group is mirrored, or the dimensions or flags differ, use
+Displays in System Settings. Custom EDIDs must already be available to
+macOS. No forced modes or automatic corrections are used.
+
+The operation can blank or rearrange displays. It requests a single
+login-session change. There is no timed rollback. Quitting FrameSync or
+turning Show Lock back on does not undo it. To restore the old settings,
+select them in Displays or log out after saving your work. Check the Q8
+input format, mapping, color, HDR and all show feeds after any change.
+FrameSync re-enables Show Lock after setup. Show Lock only governs
+FrameSync. It cannot stop another app or macOS changing a display.
+
+OFF-AIR EXPERIMENT   /   REAPPLY GROUP
+
+Only use a spare test setup. After matching rates, select the group and
+reference, leave Show Lock on and collect at least 60 seconds. Record
+the display IDs, cable order and formats. Export the baseline first.
+
+Turn off Show Lock. Reapply group asks macOS to apply the same existing
+modes together in one transaction, including the reference. Review each
+output. Cancel is the default. The request may blank displays, rearrange
+windows or have no visible effect. There is no automatic rollback. The
+app never attempts to realign repeatedly or while Show Lock is active.
+
+After a request, check the actual signal formats, group and reference.
+Use Review done when ready. Allow another 60 seconds and export the log.
+The event field identifies the request on the next recorded sample.
+Compare equivalent scan segments before and after. Check the wall as
+well. An accepted request cannot prove that macOS restarted a clock.
+
+FIELD CHECK   /   FOUR FEEDS INTO A Q8
+
+Use one canvas with the same frame number repeated on every tile and a
+moving diagonal across seams. Run it through the actual playback app and
+processor. Compare the numbers on the assembled wall in slow motion.
+Repeat after reconnecting a cable and after a cold start, off air. Camera
+rolling shutter and LED scanning can affect the image. A shared-timebase
+signal analyzer is needed to verify the physical timing of each cable.
+Include the Mac model, OS, adapters, signal formats and time of any visible
+split when reviewing an export.
+
+LOCAL BUILD ON A MAC
+
+Apple's Command Line Tools or Xcode are required only for rebuilding.
+Review Source and Build.command first. If needed, run this in Terminal
+
+    xcode-select --install
+
+Open Terminal, type cd followed by a space, drag the extracted FrameSync
+folder into Terminal and press Return. Then run
+
+    bash Build.command
+
+This runs all four test suites, builds against Apple's SDK and ad hoc signs
+a new app in a LocalBuild directory. Finder selects the new copy. The
+original is preserved. No admin permissions are requested by this script.
+Leave macOS protections enabled.
+
+Read-only test (run from the folder containing the desired app)
+
+    bash Test-Outputs.command
+
+This prints ten seconds of rate, offset, drift and warning results for up to eight desktops. It
+never requests a mode change. A missing or mirrored signal returns a
+nonzero exit code. This is separate from the main window.
+
+VALIDATION AND LIMITS
+
+This package has no prebuilt executable. Build it on the Mac.
+The portable C engine passed 109 synthetic timing and
+mode checks, mock display transaction tests and eight simulated hours of
+four-output timing on Linux. Offline Chromium tests covered all six lab
+scenarios at desktop and phone widths. AppKit launch, actual mode changes, Core Video
+timing and hardware compatibility still require testing on macOS.
+
+Developer notes
+Source/Main.m       AppKit, Core Video sampling, CSV, probe and setup
+Source/Timing.h     Rate comparisons, gap handling, history and estimates
+Source/Trend.h      Drift, phase steps and warning states
+Lab/sim.c           Four synthetic clocks connected to the same C analysis
+Lab/build.py        Optional lab rebuild using Python 3 and Zig 0.13
+Source/Apply.h      Guarded Core Graphics configuration transaction
+Tests/              Portable tests with no display access
+
+Core Video display links are used for compatibility with macOS 12 and
+13. Apple deprecates this API on newer systems. Timing must be checked
+on each target OS. No private driver or hardware-specific sync API is used.
+
+Apple references
+https://developer.apple.com/documentation/corevideo/cvdisplaylinksetoutputhandler(_:_:)
+https://developer.apple.com/documentation/coregraphics/cgcompletedisplayconfiguration(_:_:)
+https://developer.apple.com/documentation/xcode/installing-the-command-line-tools
+https://support.apple.com/en-us/102445

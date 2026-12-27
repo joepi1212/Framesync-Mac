@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FrameSync • Four-output lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0c1119;color:#ecf2fa;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--mint:#6de3bb;--soft:#a5b4ca;--line:#2b3747;--card:#141d28;--amber:#ffca80;color-scheme:dark}
+main{max-width:1180px;margin:auto;padding:22px 30px 38px}header,.bar,.row,.brand,nav,.tools,.end{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,.bar,.row,.end{justify-content:space-between}.brand{font-size:21px;font-weight:700;letter-spacing:-.5px}.badge,.k{color:var(--soft);font:600 11px/1.5 ui-monospace,Consolas,monospace;letter-spacing:1.1px;text-transform:uppercase}.badge{color:var(--mint);background:#132f2b;padding:5px 9px;border-radius:6px}header{border-bottom:1px solid var(--line);padding-bottom:16px}h1{font-size:clamp(23px,3.5vw,34px);margin:0;letter-spacing:-1px;font-weight:640}p{color:var(--soft);margin:4px 0 0}.intro{margin:22px 0 18px}.num,.clock,output{font:500 15px/1.5 ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}.clock{font-size:18px;color:var(--mint)}
+button,select{font:inherit;font-size:13px;font-weight:550;border:1px solid #39485c;background:#1b2838;color:inherit;padding:8px 12px;border-radius:8px;cursor:pointer;min-height:36px}button:hover:not(:disabled),select:hover{border-color:#8196b2}button:disabled{opacity:.44;cursor:default}button[aria-pressed=true]{border-color:var(--mint);color:var(--mint);background:#17342f}button:focus-visible,select:focus-visible{outline:2px solid white;outline-offset:2px}nav{gap:6px;margin-bottom:14px}nav button{border-radius:20px;background:transparent}
+section,article{border:1px solid var(--line);border-radius:15px;background:var(--card)}.scope{padding:17px 19px 13px}.scope b{font-size:16px}canvas{display:block;width:100%;height:194px;margin:10px 0 2px}#legend{font-size:12px;color:var(--soft);display:flex;gap:15px;flex-wrap:wrap}.key{display:inline-block;height:3px;width:15px;vertical-align:middle;margin-right:5px;border-radius:4px}.channels{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0}article{padding:15px;position:relative}article.off{background:#101722}article strong{font-size:15px}article .row button{padding:4px 9px;font-size:12px;min-height:30px}.dot{display:inline-block;background:var(--c);width:10px;height:10px;border-radius:3px;margin-right:8px}.status{display:block;color:var(--amber);font-size:14px;font-weight:600;margin:13px 0 2px}.ok{color:var(--mint)}.num{font-size:clamp(20px,2.3vw,30px);letter-spacing:-1px}.num small{font:13px sans-serif;letter-spacing:0;color:var(--soft)}.dr{font:13px/1.8 ui-monospace,Consolas,monospace;color:var(--soft)}.metrics{margin:10px 0;padding:10px 0;border-block:1px solid var(--line);font-size:12px;color:var(--soft)}.metrics output{color:#eef5ff;font-size:13px}.metrics .row{gap:4px}.actions{display:flex;gap:6px}.actions button{padding:5px 8px;flex:auto;font-size:12px}.end{padding:15px 19px;gap:13px}.end p{font-size:13px;max-width:640px}#hint{font-size:14px;}footer{margin-top:17px;color:var(--soft);font-size:13px}button.primary{color:#10241e;background:var(--mint);border-color:var(--mint)}#download{background:transparent}#time{font-size:14px}.brand small{font-size:13px;color:var(--soft)}#failure{color:var(--amber)}
+@media(max-width:950px){.channels{grid-template-columns:repeat(2,minmax(0,1fr))}.num{font-size:25px}}
+@media(max-width:600px){main{padding:13px 12px 25px}header{padding-bottom:12px}.brand{font-size:18px}.intro{margin:16px 0 14px}.intro p{font-size:13px}.scope{padding:12px}canvas{height:154px}#legend{gap:6px;font-size:11px}.key{width:9px}button,select{font-size:12px;padding:7px 9px}.tools{gap:5px}.channels{gap:7px}article{padding:10px}article strong{font-size:13px}article .row{gap:4px}article .row button{font-size:11px;padding:4px 6px}.num{font-size:23px}.dr{font-size:12px}.actions{flex-direction:column}.status{font-size:13px;margin-top:9px}.metrics{min-height:76px}.badge{font-size:10px}.end{padding:13px}#time{font-size:12px}nav button{font-size:12px}.dot{margin-right:4px;width:8px;height:8px}}
+</style></head>
+<body><main>
+<header><div class="brand"><svg width="32" height="30" viewBox="0 0 32 30" fill="none" stroke="#6de3bb" stroke-width="2.5"><path d="M1 9h7V3h10v6h13M1 18h7v-6h10v6h13M1 27h7v-6h10v6h13"/></svg>FrameSync <small>0.2</small></div><span class="badge">Simulation only</span></header>
+<div class="bar intro"><div><h1>Four-output timing lab</h1><p>Explore refresh timing without connecting a Mac or a video processor.</p></div><button id="download">Export simulated CSV ↓</button></div>
+<nav aria-label="Scenario" id="cases"></nav>
+<section class="scope"><div class="bar"><b>Offset from <span id="refName">OUT 1</span> <span class="k"> / ms</span></b><div class="tools">
+<span class="clock" id="time">00:00:00</span>
+<select id="speed" aria-label="Simulation speed"><option value="1">1× speed</option><option selected value="4">4× speed</option><option value="20">20× speed</option></select>
+<button id="pause">Pause</button><button id="step">+60 s</button><button id="reset">Reset</button></div></div>
+<canvas id="plot" aria-label="Predicted offset over the last 60 simulated seconds"></canvas><div id="legend"></div>
+<p id="failure">Starting the offline engine… If this stays visible, download the file and open it in Chrome or Edge.</p></section>
+<div id="channels" class="channels"></div>
+<section class="end"><div><b id="headline"></b><p id="hint"></p></div><div class="tools"><button id="lock" aria-pressed="true">Show Lock on</button><button id="match" class="primary" disabled>Match rates</button></div></section>
+<footer>All readings are synthetic. Frame IDs model a 60 fps source and are hidden from the timing engine. “Set ref” changes the comparison point. “Skip tick” simulates one missed timing sample. A gap cannot prove that the playback app dropped a frame. Offsets wrap at half a frame, so a full frame of delay can appear as zero. Nothing here changes real display settings.</footer>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const w=new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from(atob('WASM_B64'),c=>c.charCodeAt(0)))).exports;
+const cases=['Stable group','Fixed offsets','Clock drift','59.94 vs 60','Reference loss','One frame late'];
+const msg=[
+'All four outputs report the same rate with small offsets. Change the reference or disconnect a feed to see how the comparison responds.',
+'All four rates match. Output 3 starts 2.4 ms later than the first output. A common refresh rate alone cannot align the signals.',
+'Outputs 2 and 3 drift in opposite directions. Watch the trend cross the half-frame boundary. The drift calculation accounts for this wrap.',
+'Output 4 starts at 59.94 Hz. Turn off Show Lock and select Match rates. The model preserves a timing offset after the rate change.',
+'Output 1 begins offline. Reconnect it or set another active output as the reference to resume comparisons.',
+'Compare the frame IDs. Output 4 is one frame late even though all four refresh clocks agree. Timing alone cannot reveal this error. Compare frame counters on the wall.'
+];
+const colors=['#6de3bb','#83baff','#f8b961','#d79dff'];
+const names=['Collecting','Reference','Rate matched','Offset > 1 ms','Drift','Phase step','Rate mismatch','Rate unknown','Check cadence','Stale samples','Reference lost','Sample gap','Disconnected'];
+const ports=[0,1,2,3], el=$('channels');let scenario=2,ref=0,time=0,hist=[],csv=[],readings,lock=true,paused=false,connected,hz,ms,drift,matched=false,epoch=0;
+const fmt=(n,d=2,s=false)=>Number.isFinite(n)?((s && +n.toFixed(d)>0)?'+':'')+(+n.toFixed(d)).toFixed(d):'—';
+const pad=n=>String(n).padStart(2,'0');
+for(const [i,title] of cases.entries()){
+ const b=document.createElement('button');b.textContent=title;b.onclick=()=>load(i);$('cases').append(b)
+}
+for(const i of ports){
+ const a=document.createElement('article');a.id='card'+i;a.style.setProperty('--c',colors[i]);
+ a.innerHTML='<div class="row"><strong><span class="dot"></span>OUT 0'+(i+1)+'</strong><button id="ref'+i+'">Set ref</button></div><span class="status" id="st'+i+'"></span><div class="num"><span id="val'+i+'"></span> <small>ms</small></div><div class="dr" id="dr'+i+'"></div><div class="metrics"><div class="row">Mode Hz <output id="hz'+i+'"></output></div><div class="row">Link Hz <output id="link'+i+'"></output></div><div class="row">Gaps <output id="gap'+i+'"></output></div><div class="row">Frame ID <output id="fid'+i+'"></output></div></div><div class="actions"><button id="plug'+i+'">Disconnect</button><button id="skip'+i+'">Skip tick</button></div>';
+ el.append(a);
+ $('ref'+i).onclick=()=>{ref=i;w.ref(i);boundary();tick(1)};
+ $('plug'+i).onclick=()=>{connected[i]=!connected[i];w.plug(i,+connected[i]);boundary();tick(1)};
+ $('skip'+i).onclick=()=>{w.skip(i);tick(1);paused=true;draw()};
+ $('legend').innerHTML+='<span><i class="key" style="background:'+colors[i]+'"></i>OUT '+(i+1)+'</span>'
+}
+function boundary(){lock=true;hist=[];epoch++}
+function configure(){w.reset();ports.forEach(i=>w.configure(i,hz[i],ms[i],drift[i],+connected[i]));w.ref(ref);boundary()}
+function load(n){
+ scenario=n;ref=0;time=0;epoch=0;csv=[];matched=false;paused=false;
+ connected=[n!==4,true,true,true];hz=[60,60,60,n===3?60000/1001:60];
+ ms=[[0,.12,.23,-.24],[0,-1.8,2.4,4.6],[0,2,-2,.2],[0,.18,-.1,2.4],[0,.1,.2,.3],[0,0,0,0]][n];
+ drift=n===2?[0,85,-65,0]:[0,0,0,0];configure();
+ [...$('cases').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===n));tick(24)
+}
+function tick(n){
+ for(let j=0;j<n;j++){
+  w.advance();time++;
+  readings=ports.map(i=>[0,1,2,3,4].map(k=>w.value(i,k)));
+  hist.push(readings.map(v=>v[1]));if(hist.length>61)hist.shift();
+  csv.push(readings.map(([state,off,rate,link,gap],i)=>['simulated',cases[scenario],epoch,time,i+1,ref+1,hz[i].toFixed(4),fmt(link,4),fmt(off,4),fmt(rate,2),gap,names[state],scenario===5&&i===3?1:0].join(',')).join('\n'));
+  if(csv.length>900)csv.shift()
+ }
+ draw()
+}
+function draw(){
+ $('failure').hidden=true;$('pause').textContent=paused?'Play':'Pause';
+ $('time').textContent=[Math.floor(time/3600),Math.floor(time/60)%60,time%60].map(pad).join(':');
+ $('refName').textContent='OUT '+(ref+1);
+ $('lock').textContent='Show Lock '+(lock?'on':'off');$('lock').setAttribute('aria-pressed',lock);
+ $('match').disabled=lock||!connected.every(Boolean)||!hz.some(r=>Math.abs(r-hz[ref])>.005);
+ let warnings=0;
+ readings.forEach(([st,off,rate,link,gap],i)=>{
+  const ok=st===1||st===2;if(!ok)warnings++;
+  $('card'+i).className=connected[i]?'':'off';
+  $('st'+i).textContent=names[st];$('st'+i).className='status'+(ok?' ok':'');
+  $('val'+i).textContent=fmt(off,3,true);$('dr'+i).textContent=fmt(rate,1,true)+' µs/s';
+  $('hz'+i).value=fmt(hz[i],3);$('link'+i).value=fmt(link,3);$('gap'+i).value=gap;$('fid'+i).value=connected[i]?Math.floor(time*60)-(scenario===5&&i===3?1:0):'—';
+  $('ref'+i).textContent=i===ref?'Ref':'Set ref';$('ref'+i).disabled=i===ref||!connected[i];
+  $('plug'+i).textContent=connected[i]?'Disconnect':'Reconnect';$('skip'+i).disabled=!connected[i];
+ });
+ $('headline').textContent=!connected[ref]?'Reference disconnected':warnings?warnings+' output'+(warnings===1?' needs':'s need')+' attention':'Reported rates match';
+ $('hint').textContent=matched?'Rate matching was simulated. The preset offsets remain. Check the offset column on all four feeds.':msg[scenario];
+ plot()
+}
+function plot(){
+ let canvas=$('plot'),d=window.devicePixelRatio||1,ww=canvas.clientWidth,hh=canvas.clientHeight;
+ canvas.width=ww*d;canvas.height=hh*d;let c=canvas.getContext('2d');c.scale(d,d);
+ let amp=500/hz[ref],x=t=>45+(ww-58)*t/60,y=v=>11+(hh-40)*(.5-v/(2*amp));
+ c.font='11px monospace';c.fillStyle='#9eafc4';c.lineWidth=1;
+ for(let i=-2;i<=2;i++){let v=amp*i/2;c.strokeStyle=i===0?'#53647c':'#2a384a';c.beginPath();c.moveTo(45,y(v));c.lineTo(ww-13,y(v));c.stroke();c.fillText(v.toFixed(1),2,y(v)+4)}
+ for(let t=0;t<=60;t+=15){c.strokeStyle='#2a384a';c.beginPath();c.moveTo(x(t),y(amp));c.lineTo(x(t),y(-amp));c.stroke();c.fillText(t===60?'now':(t-60)+'s',x(t)-12,hh-4)}
+ for(const i of ports){
+  c.strokeStyle=colors[i];c.fillStyle=colors[i];c.lineWidth=2.25;c.beginPath();let last=NaN;
+  hist.forEach((a,k)=>{let v=a[i],xx=x(61-hist.length+k);if(Number.isFinite(v)){if(!Number.isFinite(last)||Math.abs(last-v)>amp)c.moveTo(xx,y(v));else c.lineTo(xx,y(v))}last=v});
+  c.stroke();if(Number.isFinite(last)){c.beginPath();c.arc(x(60),y(last),3.6,0,Math.PI*2);c.fill()}
+ }
+}
+$('pause').onclick=()=>{paused=!paused;draw()};$('step').onclick=()=>tick(60);$('reset').onclick=()=>load(scenario);
+$('lock').onclick=()=>{lock=!lock;draw()};
+$('match').onclick=()=>{if(lock||!connected.every(Boolean))return;matched=true;hz=hz.map(()=>hz[ref]);configure();tick(12)};
+$('download').onclick=()=>{
+ const data=['source,scenario,epoch,elapsed_s,output,reference,mode_hz,link_hz,estimated_offset_ms,drift_us_per_s,sample_gaps,status,content_delay_frames',...csv].join('\r\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'text/csv;charset=utf-8'}));a.download='FrameSync-simulated.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)
+};
+load(2);window.addEventListener('resize',plot);
+let interval;function change(){clearInterval(interval);interval=setInterval(()=>{if(!paused)tick(1)},1000/Number($('speed').value))}
+$('speed').onchange=change;change()
+</script></body></html>
