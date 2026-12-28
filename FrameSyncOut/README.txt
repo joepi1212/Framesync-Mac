@@ -1,8 +1,12 @@
 FrameSync Output
 For MacBook Pro, Mac Studio and Mac Pro. Build on the Mac that will run it.
 
-BUILD (Apple Command Line Tools)
-  xcrun swiftc -swift-version 5 -O -import-objc-header VirtualDisplay.h FrameSyncOut.swift -o FrameSyncOut
+BUILD (Apple Command Line Tools, macOS 12.3+)
+  xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macosx12.3" -O \
+    -import-objc-header VirtualDisplay.h FrameSyncOut.swift -o FrameSyncOut
+
+VERIFY VIRTUAL CANVAS (optional, no external outputs needed)
+  ./FrameSyncOut --selftest
 
 RUN
   ./FrameSyncOut              every external display except the main one
@@ -21,4 +25,5 @@ LAYOUT
   How many outputs you can connect depends on the Mac's chip.
 
 NOTES
-  Not yet compiled or run. The canvas uses an unpublished Apple interface.
+  The canvas uses an unpublished Apple interface (CGVirtualDisplay).
+  Physical port scanouts are not electrically genlocked across ports.

@@ -17,7 +17,7 @@ xcrun clang -O2 -std=c11 -Wall -Wextra -Werror Tests/safety.c -o "$out/safety"
 app="$out/FrameSync.app"
 mkdir -p "$app/Contents/MacOS"
 cp Info.plist "$app/Contents/"
-xcrun --sdk macosx clang -arch arm64 -mmacosx-version-min=12.3 -O2 -fobjc-arc -fblocks \
+xcrun --sdk macosx clang -arch "$(uname -m)" -mmacosx-version-min=12.3 -O2 -fobjc-arc -fblocks \
   -Wall -Wno-deprecated-declarations Source/Main.m -framework Cocoa -framework CoreGraphics \
   -framework CoreVideo -o "$app/Contents/MacOS/FrameSync"
 codesign --force --sign - "$app"

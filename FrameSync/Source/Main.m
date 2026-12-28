@@ -133,7 +133,10 @@ static void alert(NSString *title, NSString *details) {
     NSAlert *a=[NSAlert new]; a.messageText=title; a.informativeText=details; [a runModal];
 }
 static CGDisplayModeRef candidate(CGDirectDisplayID d, Mode cur,double hz) {
-    CFArrayRef list=CGDisplayCopyAllDisplayModes(d,NULL);
+    CFDictionaryRef opts=(__bridge CFDictionaryRef)@{
+        (__bridge NSString *)kCGDisplayShowDuplicateLowResolutionModes:@YES
+    };
+    CFArrayRef list=CGDisplayCopyAllDisplayModes(d,opts);
     if(!list) return NULL;
     CGDisplayModeRef found=NULL;
     for(CFIndex i=0;i<CFArrayGetCount(list);i++){
@@ -153,6 +156,7 @@ static CGDisplayModeRef candidate(CGDirectDisplayID d, Mode cur,double hz) {
     BOOL needReference;
     NSString *event,*latched;
     FILE *autosave;
+    NSTimer *timer;
     NSTextField *saveNote;
     NSTextField *summary,*note;
     Channel *ch[N];
@@ -204,16 +208,17 @@ static CGDisplayModeRef candidate(CGDirectDisplayID d, Mode cur,double hz) {
     button(v,self,@selector(ack:),418,21,154,@"Review done",NO);
     saveNote=label(v,589,24,265,12,NO,autosave?@"Autosaving to ~/Library/Logs/FrameSync":@"Autosave failed • export manually");
     [win center]; [self show:nil]; [self rebuild];
-    [NSTimer scheduledTimerWithTimeInterval:1.0 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
+    timer=[NSTimer scheduledTimerWithTimeInterval:1.0 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
 }
 - (void)applicationWillTerminate:(NSNotification *)n {
+    [timer invalidate]; timer=nil;
     for(int i=0;i<count;i++) [ch[i] stop];
     if(activity) [[NSProcessInfo processInfo] endActivity:activity];
     if(autosave){fclose(autosave);autosave=NULL;}
 }
 - (void)quit:(id)sender { if(!busy) [NSApp terminate:nil]; }
 - (void)applicationDidChangeScreenParameters:(NSNotification *)notification {
-    generation++; redraw=YES; changed=YES; showLock.state=1; match.enabled=NO; reapply.enabled=NO;
+    generation++; redraw=YES; changed=YES; showLock.state=NSControlStateValueOn; match.enabled=NO; reapply.enabled=NO;
 }
 - (void)rebuild {
     unsigned prev[N]; int used=0;
@@ -270,7 +275,7 @@ static CGDisplayModeRef candidate(CGDirectDisplayID d, Mode cur,double hz) {
         if(a->use.state) [a start]; else [a stop];
         a->graph->hist=(History){0}; fs_clear(&a->trend);
     }
-    showLock.state=1; [self update:NO];
+    showLock.state=NSControlStateValueOn; [self update:NO];
 }
 - (void)master:(NSButton *)sender {
     if(sender.tag>=0 && sender.tag<count) {needReference=NO; ref=(int)sender.tag; [self group:sender];}
@@ -279,7 +284,7 @@ static CGDisplayModeRef candidate(CGDirectDisplayID d, Mode cur,double hz) {
     [self update:NO];
 }
 - (void)ack:(id)sender {
-    if(!redraw && !busy && !needReference){changed=NO;latched=nil;showLock.state=1;[self update:NO];}
+    if(!redraw && !busy && !needReference){changed=NO;latched=nil;showLock.state=NSControlStateValueOn;[self update:NO];}
 }
 - (void)rescan:(id)sender { [self rebuild]; }
 - (void)reset:(id)sender {
@@ -346,10 +351,13 @@ static CGDisplayModeRef candidate(CGDirectDisplayID d, Mode cur,double hz) {
     }
     if(record){
         if(selected) event=@"";
-        if(autosave && chunk.length && (fputs(chunk.UTF8String,autosave)<0 || fflush(autosave))){
-            fclose(autosave); autosave=NULL; saveNote.stringValue=@"Autosave failed • export manually";
+        if(chunk.length) {
+            if(autosave && (fputs(chunk.UTF8String,autosave)<0 || fflush(autosave))){
+                fclose(autosave); autosave=NULL; saveNote.stringValue=@"Autosave failed • export manually";
+            }
+            [log addObject:chunk];
+            if(log.count>900) [log removeObjectAtIndex:0];
         }
-        [log addObject:chunk]; if(log.count>900) [log removeObjectAtIndex:0];
     }
     BOOL more=[NSScreen screens].count>N;
     BOOL warn=needReference || changed || alerts || issues || selected<2 || more || latched;
@@ -438,7 +446,9 @@ static CGDisplayModeRef candidate(CGDirectDisplayID d, Mode cur,double hz) {
                 CGError err=fs_apply(ids,after,count,showLock.state,redraw || changed,scan,&generation);
                 if(err) alert(@"macOS rejected the change",F(@"Configuration error %d. Check Displays in System Settings.",err));
                 else {
-                    changed=YES; event=sameModes?@"reapply_requested":@"match_requested";
+                    changed=YES;
+                    showLock.state=NSControlStateValueOn;
+                    event=sameModes?@"reapply_requested":@"match_requested";
                     BOOL verified=YES;
                     for(int i=0;i<count;i++) if(before[i] && !fs_compatible(ch[i]->m,current(ch[i]->d),hz)) verified=NO;
                     if(!verified) alert(@"Check display settings",@"macOS accepted the request but the new modes could not all be verified. Check Displays in System Settings.");
@@ -471,7 +481,8 @@ static int probeOutputs(void) {
     puts("Collecting ten seconds of Core Video timing…");
     fflush(stdout);
     int base=-1;
-    for(NSUInteger i=0;i<count;i++) if(all[i] && all[i]->link){base=(int)i;break;}
+    for(NSUInteger i=0;i<count;i++) if(all[i] && all[i]->link && fs_known(all[i]->m.hz)){base=(int)i;break;}
+    if(base<0) for(NSUInteger i=0;i<count;i++) if(all[i] && all[i]->link){base=(int)i;break;}
     Reading last[N]; FSState fault[N];
     for(int i=0;i<N;i++){last[i]=(Reading){NAN,NAN,FS_COLLECT};fault[i]=FS_COLLECT;}
     for(int t=0;t<10;t++){
@@ -497,8 +508,12 @@ static int probeOutputs(void) {
         printf("ID %u | %zu x %zu | mode %.3f Hz | link %.3f Hz | %lu gaps | %s\n",
             a->d,a->m.pw,a->m.ph,a->m.hz,fresh?c.rate:0,c.gaps,
             a->mirrored?"mirrored":fresh?"timing received":"timing unavailable");
-        printf("    offset %+.3f ms | drift %+.1f us/s | %s | warning seen: %s\n",last[i].ms,last[i].usPerSec,
-            a->link?fs_reason(last[i].state):"no link",fault[i]==FS_COLLECT?"none":fs_reason(fault[i]));
+        NSString *offStr=isfinite(last[i].ms)?F(@"%+.3f ms",last[i].ms):@"—";
+        NSString *drStr=isfinite(last[i].usPerSec)?F(@"%+.1f us/s",last[i].usPerSec):@"—";
+        printf("    offset %s | drift %s | %s | warning seen: %s\n",
+            offStr.UTF8String, drStr.UTF8String,
+            a->link?fs_reason(last[i].state):"no link",
+            fault[i]==FS_COLLECT?"none":fs_reason(fault[i]));
         [a stop];
     }
     printf("%d of %lu sampled desktops have timing. Zero Hz means unavailable. Hardware lock is unverified.\n",live,(unsigned long)count);
