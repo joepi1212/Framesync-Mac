@@ -1,4 +1,4 @@
-FrameSync 0.2.2   /   Mac Studio field test
+FrameSync 0.3.0   /   Mac Studio field test
 ========================================
 
 This menu bar utility runs alongside any playback app. It reads macOS
@@ -135,8 +135,28 @@ output. Cancel is the default. The request may blank displays or
 rearrange windows. If every selected display is already in the requested
 mode, macOS often ignores the request, so Reapply group can be a no-op
 and may not restart a clock. Revert restores the modes saved before the
-request. The app never attempts to realign repeatedly or while Show Lock
-is active.
+request. Align by retry is a separate experimental loop. It does not run
+while Show Lock is active.
+
+OFF-AIR EXPERIMENT   /   ALIGN BY RETRY
+
+Experimental. Off air only. Screens blank on every attempt.
+
+After rates match, select the group and reference, turn off Show Lock,
+and choose Align by retry from the FS menu or the panel. Confirm the
+prompt. Each attempt switches selected outputs to an alternate mode and
+back, waits for timing to settle, and compares predicted offsets with
+the reference. The default stop condition is every selected output
+within 1 ms, wrapping within one frame, or 20 attempts. Cancel restores
+the saved original modes.
+
+CLI, from the built app:
+
+    FrameSync --align --yes --use 2,3,4,5 --ref 2
+
+Offsets are macOS predictions, not cable measurements. Check the wall
+with a slow-motion camera. Sleep, unplug or another retrain loses the
+alignment. Residual drift after a run means the clocks may not be shared.
 
 After a request, check the actual signal formats, group and reference.
 Use Review done when ready. Allow another 60 seconds and export the log.
@@ -199,6 +219,7 @@ Source/Trend.h      Drift, phase steps and warning states
 Lab/sim.c           Four synthetic clocks connected to the same C analysis
 Lab/build.py        Optional lab rebuild using Python 3 and Zig 0.13
 Source/Apply.h      Guarded Core Graphics configuration transaction
+Source/Align.h      Align-by-retry wrap, tolerance, drift and attempt state
 Tests/              Portable tests with no display access
 
 On macOS 14 and later, timing uses NSScreen.displayLink. Older systems

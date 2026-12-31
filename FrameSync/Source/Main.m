@@ -11,9 +11,12 @@
 #import <string.h>
 #import "Trend.h"
 #import "Apply.h"
+#import "Align.h"
 #import "Safety.h"
 #import <unistd.h>
 #import <stdlib.h>
+#import <signal.h>
+#import <sys/stat.h>
 
 #define CSV_HEADER "utc,scan,display_id,reference_id,pixel_width,pixel_height,mode_hz,link_hz,predicted_offset_ms_within_one_frame,sample_gaps,status,drift_us_per_s,event,source\n"
 
@@ -167,6 +170,32 @@ static void paint(NSTextField *t,NSString *value,NSColor *color) {
 static void alert(NSString *title, NSString *details) {
     NSAlert *a=[NSAlert new]; a.messageText=title; a.informativeText=details; [a runModal];
 }
+static volatile sig_atomic_t alignCancelFlag=0;
+static void alignOnSignal(int sig) { (void)sig; alignCancelFlag=1; }
+static CGDisplayModeRef bounceMode(CGDirectDisplayID d, CGDisplayModeRef orig) {
+    if(!orig) return NULL;
+    Mode cur=modeInfo(orig);
+    CFDictionaryRef opts=(__bridge CFDictionaryRef)@{
+        (__bridge NSString *)kCGDisplayShowDuplicateLowResolutionModes:@YES
+    };
+    CFArrayRef list=CGDisplayCopyAllDisplayModes(d,opts);
+    if(!list) return NULL;
+    CGDisplayModeRef sameSize=NULL, any=NULL;
+    uint32_t origID=CGDisplayModeGetIODisplayModeID(orig);
+    for(CFIndex i=0;i<CFArrayGetCount(list);i++){
+        CGDisplayModeRef op=(CGDisplayModeRef)CFArrayGetValueAtIndex(list,i);
+        if(!CGDisplayModeIsUsableForDesktopGUI(op)) continue;
+        if(CGDisplayModeGetIODisplayModeID(op)==origID) continue;
+        Mode m=modeInfo(op);
+        if(!any) any=op;
+        if(!sameSize && m.pw==cur.pw && m.ph==cur.ph && fs_known(m.hz) && fabs(m.hz-cur.hz)>1.0)
+            sameSize=op;
+    }
+    CGDisplayModeRef pick=sameSize?sameSize:any;
+    if(pick) CGDisplayModeRetain(pick);
+    CFRelease(list);
+    return pick;
+}
 static CGDisplayModeRef candidate(CGDirectDisplayID d, Mode cur,double hz) {
     CFDictionaryRef opts=(__bridge CFDictionaryRef)@{
         (__bridge NSString *)kCGDisplayShowDuplicateLowResolutionModes:@YES
@@ -187,7 +216,7 @@ static CGDisplayModeRef candidate(CGDirectDisplayID d, Mode cur,double hz) {
     NSWindow *win;
     NSStatusItem *item;
     NSView *rows;
-    NSButton *showLock,*match,*reapply,*revert;
+    NSButton *showLock,*match,*reapply,*revert,*alignBtn;
     BOOL needReference;
     BOOL haveSaved;
     int savedCount;
@@ -200,7 +229,7 @@ static CGDisplayModeRef candidate(CGDirectDisplayID d, Mode cur,double hz) {
     NSTextField *summary,*note;
     Channel *ch[N];
     int count,ref;
-    BOOL redraw, busy, changed;
+    BOOL redraw, busy, changed, aligning, alignCancel;
     unsigned long generation;
     id activity;
     NSMutableArray *log;
@@ -217,11 +246,17 @@ static CGDisplayModeRef candidate(CGDirectDisplayID d, Mode cur,double hz) {
     autosave=fs_autosave_open(getenv("HOME"),(long)time(NULL),(long)getpid(),CSV_HEADER);
     dateFormat=[NSISO8601DateFormatter new];
     item=[[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
-    item.button.title=@"FS"; item.button.target=self; item.button.action=@selector(show:);
+    item.button.title=@"FS";
+    NSMenu *statusMenu=[NSMenu new];
+    NSMenuItem *openItem=[statusMenu addItemWithTitle:@"Open FrameSync" action:@selector(show:) keyEquivalent:@""];
+    openItem.target=self;
+    NSMenuItem *alignItem=[statusMenu addItemWithTitle:@"Align by retry…" action:@selector(align:) keyEquivalent:@""];
+    alignItem.target=self;
+    item.menu=statusMenu;
     win=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,984,664)
         styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable
         backing:NSBackingStoreBuffered defer:NO];
-    win.releasedWhenClosed=NO; win.title=@"FrameSync   /   Output monitor   •   0.2.2";
+    win.releasedWhenClosed=NO; win.title=@"FrameSync   /   Output monitor   •   0.3.0";
     NSView *v=win.contentView;
     label(v,24,608,360,26,YES,@"FrameSync");
     summary=label(v,25,580,930,14,YES,@"Detecting displays…");
@@ -245,8 +280,9 @@ static CGDisplayModeRef candidate(CGDirectDisplayID d, Mode cur,double hz) {
     button(v,self,@selector(reset:),135,21,140,@"Reset history",NO);
     button(v,self,@selector(exportCSV:),279,21,130,@"Export CSV…",NO);
     button(v,self,@selector(quit:),867,21,98,@"Quit",NO);
-    button(v,self,@selector(ack:),418,21,154,@"Review done",NO);
-    saveNote=label(v,589,24,265,12,NO,autosave?@"Autosaving to ~/Library/Logs/FrameSync":@"Autosave failed • export manually");
+    button(v,self,@selector(ack:),418,21,120,@"Review done",NO);
+    alignBtn=button(v,self,@selector(align:),542,21,150,@"Align by retry…",NO);
+    saveNote=label(v,698,24,160,12,NO,autosave?@"Autosaving":@"Autosave failed");
     [win center]; [self show:nil]; [self rebuild];
     timer=[NSTimer scheduledTimerWithTimeInterval:1.0 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
 }
@@ -272,7 +308,9 @@ static CGDisplayModeRef candidate(CGDirectDisplayID d, Mode cur,double hz) {
 }
 - (void)quit:(id)sender { if(!busy) [NSApp terminate:nil]; }
 - (void)applicationDidChangeScreenParameters:(NSNotification *)notification {
-    generation++; redraw=YES; changed=YES; showLock.state=NSControlStateValueOn; match.enabled=NO; reapply.enabled=NO;
+    generation++;
+    if(aligning) return;
+    redraw=YES; changed=YES; showLock.state=NSControlStateValueOn; match.enabled=NO; reapply.enabled=NO;
 }
 - (void)rebuild {
     unsigned prev[N]; int used=0;
@@ -353,8 +391,8 @@ static CGDisplayModeRef candidate(CGDirectDisplayID d, Mode cur,double hz) {
     if(yes){[log removeAllObjects]; changed=NO; latched=nil; [self rebuild];}
 }
 - (void)tick:(NSTimer *)t {
-    if(busy) return;
-    if(redraw) [self rebuild];
+    if(busy && !aligning) return;
+    if(redraw && !aligning) [self rebuild];
     [self update:YES];
 }
 - (void)update:(BOOL)record {
@@ -433,6 +471,8 @@ static CGDisplayModeRef candidate(CGDirectDisplayID d, Mode cur,double hz) {
     match.enabled=ready && different>0 && issues==different;
     reapply.enabled=ready && !issues;
     revert.enabled=!busy && !locked && haveSaved;
+    alignBtn.enabled=aligning || ready;
+    alignBtn.title=aligning?@"Cancel align":@"Align by retry…";
     paint(note,locked?@"Show Lock on   •   Monitoring only. No display changes.":@"Setup mode   •   Rate changes may blank displays. Reapply may be ignored if modes already match. Use only off air.",
         locked?[NSColor secondaryLabelColor]:[NSColor systemOrangeColor]);
 }
@@ -553,6 +593,176 @@ static CGDisplayModeRef candidate(CGDirectDisplayID d, Mode cur,double hz) {
     for(int i=0;i<N;i++) if(after[i]) CGDisplayModeRelease(after[i]);
     busy=NO; [self rebuild];
 }
+- (BOOL)alignCancelled {
+    return alignCancel || alignCancelFlag;
+}
+- (void)pump:(NSTimeInterval)seconds {
+    NSDate *end=[NSDate dateWithTimeIntervalSinceNow:seconds];
+    while(![self alignCancelled] && [end timeIntervalSinceNow]>0)
+        [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+}
+- (CGError)restoreSavedQuietly {
+    if(!haveSaved) return -1;
+    CGDirectDisplayID ids[N]={0};
+    CGDisplayModeRef modes[N]={0};
+    int n=0;
+    for(int s=0;s<savedCount && n<N;s++) if(savedModes[s]) {
+        ids[n]=savedIDs[s];
+        modes[n]=savedModes[s];
+        n++;
+    }
+    unsigned long scan=generation;
+    CGError err=n>=2 ? fs_apply(ids,modes,n,false,false,scan,&generation) : -1;
+    return err;
+}
+- (void)restartSelectedLinks {
+    for(int i=0;i<count;i++) {
+        [ch[i] stop];
+        ch[i]->m=current(ch[i]->d);
+        if(ch[i]->use.state) [ch[i] start];
+    }
+}
+- (void)align:(id)sender {
+    if(aligning) { alignCancel=YES; return; }
+    if(busy || redraw || changed || needReference || showLock.state || !count) {
+        if(showLock.state) alert(@"Turn off Show Lock to align",
+            @"Align by retry is experimental and off-air only. Screens blank on every attempt.");
+        return;
+    }
+    int selected=0;
+    for(int i=0;i<count;i++) if(ch[i]->use.state) selected++;
+    if(selected<2) { alert(@"Select at least two outputs",@"Align by retry needs a reference and at least one other selected output."); return; }
+    NSAlert *ask=[NSAlert new];
+    ask.messageText=@"Align by retry? Experimental, off air only.";
+    ask.informativeText=@"Each attempt switches selected outputs to an alternate mode and back to force a link retrain. Screens will blank. Predicted offsets are macOS estimates within one frame, not cable measurements. Cancel restores the saved original modes. Sleep, unplug or another retrain loses alignment. Verify with a slow-motion camera.";
+    [ask addButtonWithTitle:@"Cancel"]; [ask addButtonWithTitle:@"Align off air"];
+    if([ask runModal]!=NSAlertSecondButtonReturn) return;
+    [self runAlignWithTolerance:FS_ALIGN_TOLERANCE_MS attempts:FS_ALIGN_ATTEMPTS settle:FS_ALIGN_SETTLE_S gui:YES];
+}
+- (int)runAlignWithTolerance:(double)tol attempts:(int)attempts settle:(double)settle gui:(BOOL)gui {
+    busy=YES; aligning=YES; alignCancel=NO; alignCancelFlag=0;
+    [self saveOriginalModes];
+    FSAlign state; fs_align_init(&state,tol,attempts,settle); fs_align_start(&state,0,0);
+    FILE *alignLog=NULL;
+    const char *home=getenv("HOME");
+    if(home) {
+        char path[1024];
+        snprintf(path,sizeof path,"%s/Library/Logs/FrameSync",home);
+        mkdir(path,0700);
+        snprintf(path,sizeof path,"%s/Library/Logs/FrameSync/align-%ld.csv",home,(long)time(NULL));
+        alignLog=fopen(path,"w");
+        if(alignLog) fputs("utc,attempt,display_id,reference_id,predicted_offset_ms,drift_us_per_s,mode_hz,event\n",alignLog);
+    }
+    int selectedIdx[N], nSel=0, refSel=-1;
+    for(int i=0;i<count && nSel<N;i++) if(ch[i]->use.state && !ch[i]->mirrored) {
+        if(i==ref) refSel=nSel;
+        selectedIdx[nSel++]=i;
+    }
+    if(nSel<2 || refSel<0) {
+        aligning=NO; busy=NO;
+        if(gui) alert(@"Cannot align",@"Need a selected reference and at least one other independent output.");
+        if(alignLog) fclose(alignLog);
+        return 1;
+    }
+    fs_align_start(&state,nSel,refSel);
+    printf("Align by retry • experimental • off air • tolerance %.3f ms • max %d attempts • settle %.1f s\n",
+        state.toleranceMs,state.maxAttempts,state.settleSeconds);
+    while(state.state==FS_ALIGN_RUN && ![self alignCancelled]) {
+        CGDirectDisplayID ids[N]={0};
+        CGDisplayModeRef originals[N]={0}, alternates[N]={0};
+        int n=0;
+        for(int i=0;i<count && n<N;i++) {
+            ids[n]=ch[i]->d;
+            if(ch[i]->use.state) {
+                originals[n]=CGDisplayCopyDisplayMode(ch[i]->d);
+                alternates[n]=bounceMode(ch[i]->d,originals[n]);
+            }
+            n++;
+        }
+        int bounced=0;
+        for(int i=0;i<n;i++) if(alternates[i]) bounced++;
+        if(!bounced) puts("No alternate mode found; reapplying the current modes may be ignored by macOS.");
+        unsigned long scan=generation;
+        CGError err=fs_retrain(ids,originals,alternates,n,false,false,scan,&generation);
+        for(int i=0;i<N;i++) {
+            if(originals[i]) CGDisplayModeRelease(originals[i]);
+            if(alternates[i]) CGDisplayModeRelease(alternates[i]);
+        }
+        if(err) {
+            printf("Attempt %d: retrain failed (%d). Restoring saved modes.\n",state.attempt+1,err);
+            [self restoreSavedQuietly];
+            fs_align_cancel(&state); state.state=FS_ALIGN_FAIL;
+            break;
+        }
+        [self restartSelectedLinks];
+        [self pump:2.0];
+        [self pump:state.settleSeconds];
+        if([self alignCancelled]) break;
+        double offsets[N], drifts[N], rates[N];
+        NSISO8601DateFormatter *fmt=dateFormat?dateFormat:[NSISO8601DateFormatter new];
+        NSString *date=[fmt stringFromDate:[NSDate date]];
+        Channel *base=ch[selectedIdx[refSel]];
+        Clock r=base->sampler?[base->sampler read]:(Clock){0};
+        double now=nowSeconds();
+        for(int s=0;s<nSel;s++) {
+            Channel *a=ch[selectedIdx[s]];
+            Clock c=a->sampler?[a->sampler read]:(Clock){0};
+            Reading reading=fs_reading(&a->trend,c,r,a->m.hz,base->m.hz,now,s==refSel,[a live],[base live],true);
+            offsets[s]=reading.ms; drifts[s]=reading.usPerSec; rates[s]=a->m.hz;
+            const char *off=isfinite(reading.ms)?[[NSString stringWithFormat:@"%.3f",reading.ms] UTF8String]:"nan";
+            const char *dr=isfinite(reading.usPerSec)?[[NSString stringWithFormat:@"%.1f",reading.usPerSec] UTF8String]:"nan";
+            printf("  attempt %d  ID %u  offset %s ms  drift %s us/s  %.3f Hz\n",
+                state.attempt+1,a->d,off,dr,a->m.hz);
+            if(alignLog) fprintf(alignLog,"%s,%d,%u,%u,%s,%s,%.3f,align_attempt\n",
+                date.UTF8String,state.attempt+1,a->d,base->d,off,dr,a->m.hz);
+            if(autosave) fprintf(autosave,"%s,%lu,%u,%u,%zu,%zu,%s,%s,%s,%lu,align,%s,align_attempt_%d,macOS\n",
+                date.UTF8String,generation,a->d,base->d,a->m.pw,a->m.ph,rateName(a->m.hz).UTF8String,
+                fs_fresh(c,now)?rateName(c.rate).UTF8String:"—",
+                isfinite(reading.ms)?[[NSString stringWithFormat:@"%+.3f",reading.ms] UTF8String]:"—",
+                c.gaps, isfinite(reading.usPerSec)?[[NSString stringWithFormat:@"%+.1f",reading.usPerSec] UTF8String]:"—",
+                state.attempt+1);
+        }
+        if(alignLog) fflush(alignLog);
+        if(autosave) fflush(autosave);
+        fs_align_after_measure(&state,offsets,drifts,rates);
+    }
+    if([self alignCancelled] && state.state==FS_ALIGN_RUN) fs_align_cancel(&state);
+    if(state.state!=FS_ALIGN_OK) {
+        CGError restore=[self restoreSavedQuietly];
+        printf("Restored saved original modes (%s).\n", restore? "restore failed":"ok");
+        [self restartSelectedLinks];
+        [self pump:state.settleSeconds];
+    }
+    BOOL rateWarn=!fs_align_rates_match(state.rateHz,state.n);
+    BOOL driftWarn=fs_align_drift_warn(state.driftUs,state.n,state.ref,FS_ALIGN_DRIFT_US);
+    printf("Align summary: %s after %d attempt(s).\n", fs_align_state_name(state.state), state.attempt);
+    for(int s=0;s<state.n;s++) {
+        Channel *a=ch[selectedIdx[s]];
+        printf("  ID %u  offset %+.3f ms  drift %+.1f us/s  %.3f Hz\n",
+            a->d, state.offsetMs[s], state.driftUs[s], state.rateHz[s]);
+    }
+    if(rateWarn) puts("Warning: selected outputs do not share a matching refresh rate.");
+    if(driftWarn) puts("Warning: residual drift after align. Clocks may not be shared (dock, adapter or MST).");
+    puts("Predicted offsets are macOS estimates within one frame. Verify with a slow-motion camera. Sleep or replug loses alignment.");
+    if(alignLog) {
+        fprintf(alignLog,"# summary %s attempts=%d rate_mismatch=%d drift_warn=%d\n",
+            fs_align_state_name(state.state),state.attempt,rateWarn,driftWarn);
+        fclose(alignLog);
+    }
+    if(gui) {
+        NSString *summary=F(@"%s after %d attempt(s).%@%@",
+            fs_align_state_name(state.state), state.attempt,
+            rateWarn?@" Rate mismatch remains.":@"",
+            driftWarn?@" Residual drift: clocks may not be shared.":@"");
+        alert(@"Align by retry finished", summary);
+        event=state.state==FS_ALIGN_OK?@"align_ok":@"align_stopped";
+        changed=YES;
+        showLock.state=NSControlStateValueOn;
+    }
+    aligning=NO; busy=NO; alignCancel=NO;
+    if(gui) [self rebuild];
+    return state.state==FS_ALIGN_OK?0:1;
+}
 @end
 
 // Optional on-Mac diagnostic. Reads timing only, even if the GUI is open.
@@ -619,10 +829,66 @@ static int probeOutputs(int argc, const char *argv[]) {
     return considered && live==considered?0:1;
 }
 
+static int alignCLI(int argc, const char *argv[]) {
+    double tol=FS_ALIGN_TOLERANCE_MS, settle=FS_ALIGN_SETTLE_S;
+    int attempts=FS_ALIGN_ATTEMPTS, yes=0;
+    unsigned refID=0;
+    unsigned wanted[N]; int nWanted=0;
+    for(int i=2;i<argc;i++) {
+        if(!strcmp(argv[i],"--yes")) yes=1;
+        else if(!strcmp(argv[i],"--tolerance") && i+1<argc) tol=atof(argv[++i]);
+        else if(!strcmp(argv[i],"--attempts") && i+1<argc) attempts=atoi(argv[++i]);
+        else if(!strcmp(argv[i],"--settle") && i+1<argc) settle=atof(argv[++i]);
+        else if(!strcmp(argv[i],"--ref") && i+1<argc) refID=(unsigned)strtoul(argv[++i],NULL,10);
+        else if(!strcmp(argv[i],"--use") && i+1<argc) {
+            char *dup=strdup(argv[++i]), *tok=strtok(dup,",");
+            while(tok && nWanted<N) { wanted[nWanted++]=(unsigned)strtoul(tok,NULL,10); tok=strtok(NULL,","); }
+            free(dup);
+        } else {
+            fprintf(stderr,"Usage: FrameSync --align [--yes] [--use id,id] [--ref id] [--tolerance 1] [--attempts 20] [--settle 5]\n");
+            return 2;
+        }
+    }
+    if(!yes) {
+        fprintf(stderr,"Align by retry is experimental and off-air only. Screens will blank. Re-run with --yes to proceed.\n");
+        return 2;
+    }
+    signal(SIGINT,alignOnSignal);
+    signal(SIGTERM,alignOnSignal);
+    Monitor *monitor=[Monitor new];
+    monitor->log=[NSMutableArray array];
+    monitor->dateFormat=[NSISO8601DateFormatter new];
+    NSArray *screens=[NSScreen screens];
+    monitor->count=0; monitor->ref=0;
+    for(NSUInteger k=0;k<screens.count && monitor->count<N;k++) {
+        NSScreen *s=[screens objectAtIndex:k];
+        CGDirectDisplayID d=[[s.deviceDescription objectForKey:@"NSScreenNumber"] unsignedIntValue];
+        if(!d) continue;
+        BOOL pick=!nWanted;
+        for(int w=0;w<nWanted;w++) if(wanted[w]==d) pick=YES;
+        if(!pick) continue;
+        Channel *a=monitor->ch[monitor->count]=[Channel new];
+        a->d=d; a->m=current(d); a->mirrored=CGDisplayIsInMirrorSet(d);
+        a->use=[NSButton new]; a->use.state=(!a->mirrored && CGDisplayIsActive(d) && fs_known(a->m.hz));
+        if(d==CGMainDisplayID() || CGDisplayIsBuiltin(d)) a->use.state=NSControlStateValueOff;
+        if(refID && d==refID) monitor->ref=monitor->count;
+        monitor->count++;
+        if(a->use.state) [a start];
+    }
+    if(!refID) {
+        for(int i=0;i<monitor->count;i++) if(monitor->ch[i]->use.state) { monitor->ref=i; break; }
+    }
+    [monitor pump:2.0];
+    int rc=[monitor runAlignWithTolerance:tol attempts:attempts settle:settle gui:NO];
+    for(int i=0;i<monitor->count;i++) [monitor->ch[i] stop];
+    return rc;
+}
+
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         NSApplication *app=[NSApplication sharedApplication];
         if(argc>=2 && !strcmp(argv[1],"--probe")) return probeOutputs(argc,argv);
+        if(argc>=2 && !strcmp(argv[1],"--align")) return alignCLI(argc,argv);
         Monitor * __attribute__((objc_precise_lifetime)) controller=[Monitor new];
         app.delegate=controller;
         [app setActivationPolicy:NSApplicationActivationPolicyAccessory];

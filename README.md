@@ -52,6 +52,36 @@ Timing uses `NSScreen.displayLink` on macOS 14 and later, with a `CVDisplayLink`
 
 **Match rates** and **Reapply group** save the current modes first. Turn off Show Lock and click **Revert** to restore that snapshot. Changes still use a login-session configuration; quitting does not undo them.
 
+### Align by retry (experimental, off air only)
+
+Apple Silicon built-in ports often share a GPU reference clock, so rates match while vblank phase is random after each link train. **Align by retry** repeatedly forces a timing restart, measures predicted offsets, and stops when every selected output is within tolerance of the reference.
+
+Use it only off air. Each attempt blanks the selected screens.
+
+1. Match rates first. Select the show outputs and the reference.
+2. Turn off Show Lock.
+3. Choose **Align by retry…** from the FS menu or the panel. Confirm the prompt.
+4. Click **Cancel align** at any time. Failure or cancel restores the saved original modes.
+
+Each attempt switches a selected output to an alternate mode and back. Reapplying the mode a display already has is often ignored, and one Core Graphics transaction can keep only the last mode requested for a display.
+
+```bash
+FrameSync.app/Contents/MacOS/FrameSync --align --yes
+FrameSync.app/Contents/MacOS/FrameSync --align --yes --use 2,3,4,5 --ref 2 --tolerance 1 --attempts 20 --settle 5
+```
+
+Defaults: tolerance 1 ms, 20 attempts, 5 s settle. `--yes` is required. Ctrl-C cancels and restores modes.
+
+Every attempt is written to `~/Library/Logs/FrameSync/align-*.csv` with attempt number, per-output predicted offset, and drift. The command prints a final summary.
+
+Limits:
+
+- Offsets are macOS display-link predictions within one frame, not cable or LED measurements.
+- A 0.000 ms reading can still hide a whole-frame slip. Verify with a slow-motion camera.
+- After a successful align, residual rate mismatch or drift is reported. Drift means the clocks may not be shared, which is common with docks, adapters, and MST.
+- Sleep, unplug, or any later link retrain loses the alignment. Run it again off air.
+- This still does not genlock the ports. Seam-perfect sync needs a splitter, wall controller, or genlock cards.
+
 `--probe` samples selected or active independent outputs. Mirrored and timing-less displays are reported and ignored for the exit code:
 
 ```bash
@@ -92,6 +122,7 @@ clang -O2 -std=c11 -Wall -Wextra -Werror Tests/test.c -lm -o /tmp/checks && /tmp
 clang -O2 -std=c11 -Wall -Wextra -Werror Tests/transaction.c -o /tmp/transactions && /tmp/transactions
 clang -O2 -std=c11 -Wall -Wextra -Werror Tests/trend.c -lm -o /tmp/trends && /tmp/trends
 clang -O2 -std=c11 -Wall -Wextra -Werror Tests/safety.c -o /tmp/safety && /tmp/safety
+clang -O2 -std=c11 -Wall -Wextra -Werror Tests/align.c -lm -o /tmp/align && /tmp/align
 ```
 
 GitHub Actions runs those tests on Ubuntu, then builds both tools on `macos-latest`.

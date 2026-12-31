@@ -25,6 +25,8 @@ jobs:
           /tmp/trends
           clang -O2 -std=c11 -Wall -Wextra -Werror Tests/safety.c -lm -o /tmp/safety
           /tmp/safety
+          clang -O2 -std=c11 -Wall -Wextra -Werror Tests/align.c -lm -o /tmp/align
+          /tmp/align
 
   macos:
     runs-on: macos-latest
@@ -35,6 +37,14 @@ jobs:
         env:
           CI: "true"
         run: bash FrameSync/Build.command
+      - name: Check align CLI refuses without --yes
+        run: |
+          app="$(find FrameSync -name 'FrameSync.app' -print | head -n 1)"
+          set +e
+          "$app/Contents/MacOS/FrameSync" --align
+          status=$?
+          set -e
+          test "$status" -eq 2
       - name: Build FrameSync Output
         env:
           CI: "true"
