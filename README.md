@@ -94,4 +94,4 @@ clang -O2 -std=c11 -Wall -Wextra -Werror Tests/trend.c -lm -o /tmp/trends && /tm
 clang -O2 -std=c11 -Wall -Wextra -Werror Tests/safety.c -o /tmp/safety && /tmp/safety
 ```
 
-GitHub Actions runs those tests on Ubuntu, then builds both tools on `macos-15` and `macos-latest`.
+GitHub Actions runs those tests on Ubuntu, then builds both tools on `macos-latest`.
