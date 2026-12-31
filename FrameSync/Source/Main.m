@@ -213,6 +213,7 @@ static CGDisplayModeRef candidate(CGDirectDisplayID d, Mode cur,double hz) {
 }
 
 @interface Monitor : NSObject <NSApplicationDelegate> {
+@public
     NSWindow *win;
     NSStatusItem *item;
     NSView *rows;
@@ -750,11 +751,11 @@ static CGDisplayModeRef candidate(CGDirectDisplayID d, Mode cur,double hz) {
         fclose(alignLog);
     }
     if(gui) {
-        NSString *summary=F(@"%s after %d attempt(s).%@%@",
+        NSString *alignSummary=F(@"%s after %d attempt(s).%@%@",
             fs_align_state_name(state.state), state.attempt,
             rateWarn?@" Rate mismatch remains.":@"",
             driftWarn?@" Residual drift: clocks may not be shared.":@"");
-        alert(@"Align by retry finished", summary);
+        alert(@"Align by retry finished", alignSummary);
         event=state.state==FS_ALIGN_OK?@"align_ok":@"align_stopped";
         changed=YES;
         showLock.state=NSControlStateValueOn;
