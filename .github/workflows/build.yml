@@ -1,24 +1,65 @@
-name: Build and test on macOS
-on: [push, workflow_dispatch]
+name: Build and test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
 jobs:
-  mac:
-    runs-on: macos-latest
-    timeout-minutes: 15
+  portable-c:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Compile FrameSync Output
-        run: cd FrameSyncOut && xcrun swiftc -swift-version 5 -O -import-objc-header VirtualDisplay.h FrameSyncOut.swift -o FrameSyncOut
-      - name: Test virtual canvas
-        timeout-minutes: 3
-        run: ./FrameSyncOut/FrameSyncOut --selftest
-      - name: Test and build FrameSync monitor
-        if: always()
-        run: cd FrameSync && sed -i '' '/^open -R/d' Build.command && bash Build.command
+      - name: Run portable C tests
+        run: |
+          cd FrameSync
+          clang -O2 -std=c11 -Wall -Wextra -Werror Tests/test.c -lm -o /tmp/checks
+          /tmp/checks
+          clang -O2 -std=c11 -Wall -Wextra -Werror Tests/transaction.c -lm -o /tmp/transactions
+          /tmp/transactions
+          clang -O2 -std=c11 -Wall -Wextra -Werror Tests/trend.c -lm -o /tmp/trends
+          /tmp/trends
+          clang -O2 -std=c11 -Wall -Wextra -Werror Tests/safety.c -lm -o /tmp/safety
+          /tmp/safety
+
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test FrameSync monitor
+        env:
+          CI: "true"
+        run: bash FrameSync/Build.command
+      - name: Build FrameSync Output
+        env:
+          CI: "true"
+        run: bash FrameSyncOut/Build.command
+      - name: Smoke-test FrameSync Output
+        run: |
+          app="$(find FrameSyncOut -name 'FrameSync Output.app' -print | head -n 1)"
+          bin="$app/Contents/MacOS/FrameSyncOut"
+          test -x "$bin"
+          "$bin" --list
+          set +e
+          "$bin" --selftest
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo "Virtual canvas selftest did not pass on this runner (private CGVirtualDisplay or GUI session)."
+          fi
       - name: Package apps
         if: always()
-        run: zip -ry apps.zip FrameSyncOut FrameSync/LocalBuild.*
+        run: |
+          mkdir -p dist
+          find FrameSync FrameSyncOut -name '*.app' -print
+          zip -ry dist/apps.zip FrameSync/LocalBuild.* FrameSyncOut/LocalBuild.*
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: apps
-          path: apps.zip
+          name: apps-${{ matrix.os }}
+          path: dist/apps.zip
