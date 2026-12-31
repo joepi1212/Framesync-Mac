@@ -1,4 +1,4 @@
-FrameSync 0.2.1   /   Mac Studio field test
+FrameSync 0.2.2   /   Mac Studio field test
 ========================================
 
 This menu bar utility runs alongside any playback app. It reads macOS
@@ -39,7 +39,8 @@ FIRST RUN ON MAC
    adapters and EDIDs. Have the receiver's input status screen available.
 2. No prebuilt app is included. Run Build.command (see LOCAL BUILD ON A
    MAC below), then open the app it creates.
-3. Leave Show Lock checked. Tick Use on the four show feeds only. With
+3. Leave Show Lock checked. Tick Use on the four show feeds only. The
+   main / built-in operator screen is not selected on first launch. With
    more than four desktops, selection starts empty. Up to eight macOS
    desktops appear. Mirrored displays are excluded. Names and IDs come
    from macOS. They need not match the physical port order.
@@ -77,7 +78,7 @@ Warnings latch: FS ! stays until Review done, even if the fault clears.
 Samples are also written to ~/Library/Logs/FrameSync, one file per run.
 Delete old files by hand. Reset history asks first and keeps these files.
 The timing callback waits for its lock instead of dropping a sample.
-The 0.2.1 Mac code has not yet been compiled or run on a Mac.
+The 0.2.2 Mac code should be compiled on a Mac or in the macOS CI job.
 
 WHAT TO LOOK FOR
 
@@ -85,9 +86,10 @@ Mode Hz      The rate advertised by the current macOS display mode.
              59.940 and 60.000 are different. A dash means unknown.
 Link Hz      Cadence calculated from Core Video's predicted timestamps.
              A continuous sample window of about one second is needed.
-Delta ms     Signed offset relative to the nearest reference refresh.
-             Positive means later. This wraps at half a frame. At 60 Hz,
-             two feeds a full 16.67 ms apart can both read 0.000 ms.
+Delta ms     Predicted macOS offset relative to the nearest reference
+             refresh, within one frame. Positive means later. This wraps
+             at half a frame. At 60 Hz, two feeds a full 16.67 ms apart
+             can both read 0.000 ms.
 Gaps         Missed timing samples since monitoring began or restarted.
              A gap does not prove the playback app dropped a video frame.
 Trace        Last 60 timer ticks. The center is zero. Full height is one
@@ -112,9 +114,11 @@ Displays in System Settings. Custom EDIDs must already be available to
 macOS. No forced modes or automatic corrections are used.
 
 The operation can blank or rearrange displays. It requests a single
-login-session change. There is no timed rollback. Quitting FrameSync or
-turning Show Lock back on does not undo it. To restore the old settings,
-select them in Displays or log out after saving your work. Check the Q8
+login-session change. FrameSync saves the modes that were active before
+the request. Turn off Show Lock and click Revert to restore that
+snapshot. There is no timed rollback. Quitting FrameSync or turning
+Show Lock back on does not undo the change. You can also restore modes
+in Displays or log out after saving your work. Check the Q8
 input format, mapping, color, HDR and all show feeds after any change.
 FrameSync re-enables Show Lock after setup. Show Lock only governs
 FrameSync. It cannot stop another app or macOS changing a display.
@@ -127,9 +131,12 @@ the display IDs, cable order and formats. Export the baseline first.
 
 Turn off Show Lock. Reapply group asks macOS to apply the same existing
 modes together in one transaction, including the reference. Review each
-output. Cancel is the default. The request may blank displays, rearrange
-windows or have no visible effect. There is no automatic rollback. The
-app never attempts to realign repeatedly or while Show Lock is active.
+output. Cancel is the default. The request may blank displays or
+rearrange windows. If every selected display is already in the requested
+mode, macOS often ignores the request, so Reapply group can be a no-op
+and may not restart a clock. Revert restores the modes saved before the
+request. The app never attempts to realign repeatedly or while Show Lock
+is active.
 
 After a request, check the actual signal formats, group and reference.
 Use Review done when ready. Allow another 60 seconds and export the log.
@@ -169,9 +176,12 @@ Read-only test (run from the folder containing the desired app)
 
     bash Test-Outputs.command
 
-This prints ten seconds of rate, offset, drift and warning results for up to eight desktops. It
-never requests a mode change. A missing or mirrored signal returns a
-nonzero exit code. This is separate from the main window.
+This prints ten seconds of rate, predicted offset, drift and warning
+results for up to eight desktops. It never requests a mode change.
+Mirrored and timing-less displays are reported and ignored. The exit
+code is nonzero only when a selected or active independent output has
+no timing. Pass display IDs after --probe to limit the set. This is
+separate from the main window.
 
 VALIDATION AND LIMITS
 
@@ -191,9 +201,10 @@ Lab/build.py        Optional lab rebuild using Python 3 and Zig 0.13
 Source/Apply.h      Guarded Core Graphics configuration transaction
 Tests/              Portable tests with no display access
 
-Core Video display links are used for compatibility with macOS 12 and
-13. Apple deprecates this API on newer systems. Timing must be checked
-on each target OS. No private driver or hardware-specific sync API is used.
+On macOS 14 and later, timing uses NSScreen.displayLink. Older systems
+fall back to CVDisplayLink. Apple deprecates CVDisplayLink. Timing must
+be checked on each target OS. No private driver or hardware-specific
+sync API is used.
 
 Apple references
 https://developer.apple.com/documentation/corevideo/cvdisplaylinksetoutputhandler(_:_:)
