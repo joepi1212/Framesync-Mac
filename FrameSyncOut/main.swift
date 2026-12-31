@@ -50,7 +50,7 @@ final class OutputSurface {
     let crop: Output
     let window: NSWindow
     let layer: CALayer
-    var displayLink: CADisplayLink?
+    var displayLink: AnyObject?
     var cvLink: CVDisplayLink?
     var presentedFrames: UInt64 = 0
     var lastPresentedHostTime: CFTimeInterval = 0
@@ -322,7 +322,7 @@ final class App: NSObject, NSApplicationDelegate, SCStreamOutput, SCStreamDelega
         }
         let displayID = surface.crop.display
         CVDisplayLinkSetOutputHandler(link) { [weak self] _, _, out, _, _ in
-            let stamp = (out.pointee.flags & CVOptionFlags(kCVTimeStampHostTimeValid)) != 0
+            let stamp = CVTimeStampFlags(rawValue: out.pointee.flags).contains(.hostTimeValid)
                 ? Double(out.pointee.hostTime) / CVGetHostClockFrequency()
                 : CACurrentMediaTime()
             DispatchQueue.main.async { self?.present(displayID: displayID, timestamp: stamp) }
@@ -333,9 +333,10 @@ final class App: NSObject, NSApplicationDelegate, SCStreamOutput, SCStreamDelega
         }
     }
 
-    @objc func presentTick(_ link: CADisplayLink) {
-        let stamp = link.targetTimestamp > 0 ? link.targetTimestamp : link.timestamp
-        guard let surface = surfaces.first(where: { $0.displayLink === link }) else { return }
+    @MainActor @objc func presentTick(_ link: AnyObject) {
+        guard #available(macOS 14.0, *), let cadence = link as? CADisplayLink else { return }
+        let stamp = cadence.targetTimestamp > 0 ? cadence.targetTimestamp : cadence.timestamp
+        guard let surface = surfaces.first(where: { ($0.displayLink as AnyObject?) === cadence }) else { return }
         present(displayID: surface.crop.display, timestamp: stamp)
     }
 
@@ -353,7 +354,9 @@ final class App: NSObject, NSApplicationDelegate, SCStreamOutput, SCStreamDelega
 
     @MainActor func stopPresentation() {
         for surface in surfaces {
-            surface.displayLink?.invalidate()
+            if #available(macOS 14.0, *) {
+                (surface.displayLink as? CADisplayLink)?.invalidate()
+            }
             surface.displayLink = nil
             if let link = surface.cvLink {
                 CVDisplayLinkStop(link)

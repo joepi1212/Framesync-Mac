@@ -79,7 +79,7 @@ static NSString *rateName(double r) { return fs_known(r)? F(@"%.3f",r):@"—"; }
     CGDirectDisplayID d;
     Mode m;
     CVDisplayLinkRef link;
-    CADisplayLink *cadence;
+    id cadence;
     Sampler *sampler;
     NSButton *use,*master;
     NSTextField *name,*mode,*nominal,*measured,*offset,*state,*gaps;
@@ -95,10 +95,15 @@ static NSString *rateName(double r) { return fs_known(r)? F(@"%.3f",r):@"—"; }
 @end
 @implementation Channel
 - (BOOL)live { return link!=NULL || cadence!=nil; }
-- (void)cadence:(CADisplayLink *)dl {
+- (void)cadence:(id)sender {
     Sampler *s=sampler;
     if(!s) return;
-    double t=dl.targetTimestamp>0 ? dl.targetTimestamp : dl.timestamp;
+    double t=0;
+    if(@available(macOS 14.0, *)) {
+        CADisplayLink *dl=sender;
+        t=dl.targetTimestamp>0 ? dl.targetTimestamp : dl.timestamp;
+    }
+    if(t<=0) return;
     pthread_mutex_lock(&s->lock);
     fs_push(&s->clockData,t,m.hz);
     pthread_mutex_unlock(&s->lock);
@@ -134,7 +139,10 @@ static NSString *rateName(double r) { return fs_known(r)? F(@"%.3f",r):@"—"; }
     if(err!=kCVReturnSuccess || CVDisplayLinkStart(link)!=kCVReturnSuccess) [self stop];
 }
 - (void)stop {
-    if(cadence){[cadence invalidate]; cadence=nil;}
+    if(cadence){
+        if(@available(macOS 14.0, *)) [(CADisplayLink *)cadence invalidate];
+        cadence=nil;
+    }
     if(link){CVDisplayLinkStop(link);CVDisplayLinkRelease(link);link=NULL;}
     sampler=nil; snapshot=(Clock){0}; seenGaps=0;
 }

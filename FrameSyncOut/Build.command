@@ -12,7 +12,7 @@ mkdir -p "$app/Contents/MacOS"
 cp Info.plist "$app/Contents/"
 xcrun swiftc -swift-version 5 -target "${arch}-apple-macosx12.3" -O \
   -import-objc-header VirtualDisplay.h \
-  VirtualCanvas.swift FrameSyncOut.swift \
+  VirtualCanvas.swift main.swift \
   -framework Cocoa -framework ScreenCaptureKit -framework CoreVideo \
   -framework CoreGraphics -framework QuartzCore -framework IOSurface \
   -o "$app/Contents/MacOS/FrameSyncOut"

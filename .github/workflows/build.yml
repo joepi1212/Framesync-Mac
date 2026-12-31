@@ -53,13 +53,11 @@ jobs:
             echo "Virtual canvas selftest did not pass on this runner (private CGVirtualDisplay or GUI session)."
           fi
       - name: Package apps
-        if: always()
         run: |
           mkdir -p dist
           find FrameSync FrameSyncOut -name '*.app' -print
           zip -ry dist/apps.zip FrameSync/LocalBuild.* FrameSyncOut/LocalBuild.*
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: apps-${{ matrix.os }}
           path: dist/apps.zip
