@@ -1,4 +1,7 @@
-// Declarations for CoreGraphics' virtual display classes (not in Apple's public headers).
+// WARNING: unpublished CoreGraphics virtual-display classes.
+// These declarations are not in Apple's public headers. They can change or
+// disappear on any macOS update. Only VirtualCanvas.swift may include them.
+// Do not call CGVirtualDisplay from other FrameSync Output sources.
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 NS_ASSUME_NONNULL_BEGIN
@@ -16,7 +19,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) CGSize sizeInMillimeters;
 @end
 @interface CGVirtualDisplay : NSObject
-- (instancetype)initWithDescriptor:(CGVirtualDisplayDescriptor *)descriptor;
+- (nullable instancetype)initWithDescriptor:(CGVirtualDisplayDescriptor *)descriptor;
 - (BOOL)applySettings:(CGVirtualDisplaySettings *)settings;
 @property(nonatomic, readonly) CGDirectDisplayID displayID;
 @end

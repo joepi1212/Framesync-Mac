@@ -1,4 +1,4 @@
-{ "source": 0, "fps": 60, "outputs": [
+{ "source": 0, "fps": 59.94, "outputs": [
   { "display": 2, "x": 0,    "y": 0, "w": 3840, "h": 2160 },
   { "display": 3, "x": 3840, "y": 0, "w": 3840, "h": 2160 }
 ] }
